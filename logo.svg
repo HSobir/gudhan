@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Background tile -->
+  <rect width="512" height="512" rx="112" fill="#0f1419"/>
+  <!-- Box (stock) -->
+  <path d="M112 236 L256 184 L400 236 L256 288 Z" fill="#7cc4ff"/>
+  <path d="M112 236 L256 288 L256 440 L112 388 Z" fill="#3fa7ff"/>
+  <path d="M400 236 L256 288 L256 440 L400 388 Z" fill="#1f7fd1"/>
+  <!-- IN arrow (green, going down into box) -->
+  <path d="M178 64 h44 v74 h36 l-58 62 l-58 -62 h36 Z" fill="#2fbf71"/>
+  <!-- OUT arrow (red, coming up out of box) -->
+  <path d="M334 200 h-44 v-74 h-36 l58 -62 l58 62 h-36 Z" fill="#ff6b5b"/>
+</svg>

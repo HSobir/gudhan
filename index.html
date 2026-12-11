@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1419">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Stock Log</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/svg+xml" href="logo.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+:root{
+  --bg:#0f1419; --panel:#182029; --panel2:#1f2933; --line:#2b3641;
+  --text:#e6edf3; --muted:#8b98a5; --accent:#3fa7ff;
+  --in:#2fbf71; --out:#ff6b5b; --adj:#c79bff; --warn:#ffb020; --low:#ff4d4d;
+  --r:12px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--bg);
+  padding:calc(10px + env(safe-area-inset-top)) 16px 8px;border-bottom:1px solid var(--line)}
+header h1{font-size:18px;margin:0;display:flex;justify-content:space-between;align-items:center}
+.brand{display:flex;align-items:center;gap:10px}
+.logo{width:30px;height:30px;border-radius:8px;display:block}
+.print-logo{width:40px;height:40px;vertical-align:middle;margin-right:10px;border-radius:10px}
+header small{color:var(--muted);font-weight:400;font-size:12px}
+main{padding:12px 12px 150px;max-width:720px;margin:0 auto}
+.screen{display:none}.screen.on{display:block}
+nav.tabs{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--panel);
+  border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:6}
+nav.tabs button{flex:1;background:none;border:0;color:var(--muted);padding:10px 2px 8px;font-size:11px}
+nav.tabs button b{display:block;font-size:18px;line-height:1.2}
+nav.tabs button.on{color:var(--accent)}
+.actions{position:fixed;left:0;right:0;bottom:calc(58px + env(safe-area-inset-bottom));
+  display:flex;gap:10px;padding:8px 12px;max-width:720px;margin:0 auto;z-index:5}
+.actions button{flex:1;padding:14px;font-size:17px;font-weight:700;border-radius:var(--r);border:0;color:#fff}
+.btn-in{background:var(--in)}.btn-out{background:var(--out)}
+.banner{background:#3a2a05;border:1px solid var(--warn);color:var(--warn);
+  padding:10px 12px;border-radius:var(--r);margin-bottom:10px;font-size:14px}
+.banner button{float:right}
+input,select,textarea{width:100%;background:var(--panel2);color:var(--text);border:1px solid var(--line);
+  border-radius:10px;padding:11px 12px;font-size:16px;font-family:inherit}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);border-color:transparent}
+label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+button{font-family:inherit;cursor:pointer}
+.b{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:14px}
+.b.primary{background:var(--accent);border-color:var(--accent);color:#04121f;font-weight:700}
+.b.danger{color:var(--low);border-color:#5a2626}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}
+.list{display:flex;flex-direction:column;gap:8px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.item .name{font-weight:600}
+.item .bal{font-size:22px;font-weight:700;text-align:right;white-space:nowrap}
+.item .bal small{font-size:12px;color:var(--muted);font-weight:400}
+.item.low{border-color:#6b2020}.item.low .bal{color:var(--low)}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.tag{font-size:12px;padding:2px 8px;border-radius:20px;background:var(--panel2);color:var(--muted)}
+.tag.low{background:#3d1414;color:var(--low)}.tag.exp{background:#3a2a05;color:var(--warn)}
+.tag.dead{background:#3d1414;color:var(--low)}
+.mv{display:flex;justify-content:space-between;gap:10px}
+.mv .q{font-weight:700;white-space:nowrap}
+.q.IN{color:var(--in)}.q.OUT{color:var(--out)}.q.ADJUST{color:var(--adj)}
+.muted{color:var(--muted);font-size:13px}
+.empty{color:var(--muted);text-align:center;padding:30px 10px}
+.seg{display:flex;background:var(--panel2);border-radius:10px;padding:3px;gap:3px}
+.seg button{flex:1;background:none;border:0;color:var(--muted);padding:9px;border-radius:8px;font-weight:600}
+.seg button.on.IN{background:var(--in);color:#fff}.seg button.on.OUT{background:var(--out);color:#fff}
+.seg button.on.ADJUST{background:var(--adj);color:#1a0d2e}.seg button.on.plain{background:var(--accent);color:#04121f}
+dialog{width:min(560px,100vw);max-height:92vh;margin:auto auto 0;border:0;border-radius:18px 18px 0 0;
+  background:var(--panel);color:var(--text);padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+dialog h2{margin:0 0 6px;font-size:18px}
+.hint{font-size:13px;color:var(--muted);margin-top:6px}
+.err{color:var(--low);font-size:14px;margin-top:8px;min-height:1em}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--muted);font-weight:600;font-size:12px}
+tfoot td{font-weight:700}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:140px;background:#000c;color:#fff;
+  padding:10px 16px;border-radius:20px;font-size:14px;z-index:50;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+h3{font-size:14px;color:var(--muted);margin:18px 0 8px;text-transform:uppercase;letter-spacing:.05em}
+.print-only{display:none}
+@media print{
+  body{background:#fff;color:#000}
+  header,nav.tabs,.actions,.no-print,.banner{display:none!important}
+  main{padding:0}.screen{display:none!important}#scr-report{display:block!important}
+  .card{border:0;background:none;padding:0}
+  th,td{border-bottom:1px solid #999;color:#000}
+  .print-only{display:block}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="brand"><img src="logo.svg" alt="" class="logo"><span id="hdrTitle">Office Stock</span></span> <small id="syncState"></small></h1>
+</header>
+
+<main>
+  <!-- STOCK -->
+  <section class="screen on" id="scr-stock">
+    <div id="syncBanner"></div>
+    <input id="stockSearch" type="search" placeholder="Search items…" autocomplete="off">
+    <div style="height:10px"></div>
+    <div class="list" id="stockList"></div>
+  </section>
+
+  <!-- HISTORY -->
+  <section class="screen" id="scr-history">
+    <div class="row">
+      <select id="hItem"></select>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <input type="date" id="hFrom" aria-label="From date">
+      <input type="date" id="hTo" aria-label="To date">
+    </div>
+    <div style="height:10px"></div>
+    <div class="list" id="historyList"></div>
+  </section>
+
+  <!-- REPORT -->
+  <section class="screen" id="scr-report">
+    <div class="row no-print">
+      <input type="month" id="rMonth" aria-label="Month">
+      <button class="b" id="rPrint" style="flex:0 0 auto">Print / PDF</button>
+      <button class="b" id="rCsv" style="flex:0 0 auto">CSV</button>
+    </div>
+    <div class="print-only"><h2><img src="logo.svg" alt="" class="print-logo"><span id="rPrintTitle"></span></h2></div>
+    <div style="height:10px"></div>
+    <div class="card" style="overflow-x:auto"><table id="rTable"></table></div>
+  </section>
+
+  <!-- ITEMS -->
+  <section class="screen" id="scr-items">
+    <button class="b primary" id="addItemBtn" style="width:100%">+ Add item</button>
+    <div style="height:10px"></div>
+    <div class="list" id="itemsList"></div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section class="screen" id="scr-settings">
+    <h3>Google Sheet sync</h3>
+    <div class="card">
+      <label for="sUrl">Apps Script web app URL</label>
+      <input id="sUrl" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+      <div class="hint" id="sLast"></div>
+      <div class="row" style="margin-top:10px">
+        <button class="b primary" id="sSync">Sync now</button>
+        <button class="b" id="sPull">Restore from Sheet</button>
+      </div>
+    </div>
+    <h3>Warnings</h3>
+    <div class="card">
+      <label for="sExp">Warn about expiry this many days ahead</label>
+      <input id="sExp" type="number" min="1" max="365" inputmode="numeric">
+    </div>
+    <h3>Backup file</h3>
+    <div class="card">
+      <div class="row">
+        <button class="b" id="sExport">Export JSON</button>
+        <button class="b" id="sImport">Import JSON</button>
+      </div>
+      <input type="file" id="sImportFile" accept="application/json,.json" hidden>
+      <div class="hint">Import replaces everything on this phone with the file's contents.</div>
+    </div>
+    <div style="text-align:center;margin-top:28px"><img src="logo.svg" alt="Stock Log logo" style="width:64px;height:64px;border-radius:16px"><p class="muted" style="margin:6px 0 0">Stock Log v1.0</p></div>
+  </section>
+</main>
+
+<div class="actions" id="actions">
+  <button class="btn-in" data-new="IN">+ IN</button>
+  <button class="btn-out" data-new="OUT">− OUT</button>
+</div>
+
+<nav class="tabs">
+  <button data-tab="stock" class="on"><b>▦</b>Stock</button>
+  <button data-tab="history"><b>☰</b>History</button>
+  <button data-tab="report"><b>▤</b>Monthly</button>
+  <button data-tab="items"><b>✎</b>Items</button>
+  <button data-tab="settings"><b>⚙</b>Settings</button>
+</nav>
+
+<!-- MOVEMENT DIALOG -->
+<dialog id="mvDlg">
+  <form method="dialog" id="mvForm" novalidate>
+    <h2 id="mvTitle">Stock movement</h2>
+    <div class="seg" id="mvType">
+      <button type="button" data-t="IN">IN</button>
+      <button type="button" data-t="OUT">OUT</button>
+      <button type="button" data-t="ADJUST">ADJUST</button>
+    </div>
+    <label for="mvItem">Item</label>
+    <select id="mvItem" required></select>
+    <div class="hint" id="mvBal"></div>
+    <div id="mvSignWrap" style="display:none">
+      <label>Correction</label>
+      <div class="seg" id="mvSign">
+        <button type="button" data-s="1">+ Add</button>
+        <button type="button" data-s="-1">− Remove</button>
+      </div>
+    </div>
+    <div class="row">
+      <div><label for="mvQty">Quantity</label><input id="mvQty" type="number" inputmode="numeric" min="1" step="1"></div>
+      <div><label for="mvDate">Date</label><input id="mvDate" type="date"></div>
+    </div>
+    <div id="mvInFields">
+      <label for="mvSource">Source</label>
+      <input id="mvSource" list="sourceList" placeholder="e.g. HQ issue, Opening stock">
+      <datalist id="sourceList"></datalist>
+      <label for="mvExpiry">Expiry date (optional)</label>
+      <input id="mvExpiry" type="date">
+    </div>
+    <label for="mvNote" id="mvNoteLbl">Note (optional)</label>
+    <input id="mvNote" autocomplete="off">
+    <div class="err" id="mvErr"></div>
+    <div class="row" style="margin-top:10px">
+      <button type="button" class="b danger" id="mvDelete" style="flex:0 0 auto">Delete</button>
+      <button type="button" class="b" id="mvCancel">Cancel</button>
+      <button type="submit" class="b primary" id="mvSave">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ITEM DIALOG -->
+<dialog id="itDlg">
+  <form method="dialog" id="itForm" novalidate>
+    <h2 id="itTitle">Item</h2>
+    <label for="itName">Name</label>
+    <input id="itName" autocomplete="off" placeholder="e.g. Swab kits">
+    <div class="row">
+      <div><label for="itUnit">Unit</label><input id="itUnit" list="unitList" placeholder="pcs"></div>
+      <div><label for="itMin">Minimum level</label><input id="itMin" type="number" min="0" step="1" inputmode="numeric"></div>
+    </div>
+    <datalist id="unitList"><option value="pcs"><option value="box"><option value="bottle"><option value="pack"><option value="roll"><option value="pair"></datalist>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--text);margin-top:14px">
+      <input type="checkbox" id="itArchived" style="width:auto"> Archived (hidden from stock list)
+    </label>
+    <div class="err" id="itErr"></div>
+    <div class="row" style="margin-top:10px">
+      <button type="button" class="b danger" id="itDelete" style="flex:0 0 auto">Delete</button>
+      <button type="button" class="b" id="itCancel">Cancel</button>
+      <button type="submit" class="b primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+/* =====================================================================
+   Stock Log: offline stock in/out tracker
+   Layers: Store (persistence) → Domain (pure calculations) → Sync (Sheet)
+   → UI. The balance is ALWAYS computed from movements, never stored.
+   ===================================================================== */
+
+/* ---------------- Store ---------------- */
+const KEY = 'stocklog.v1';
+const SYNC_WARN_DAYS = 3;
+
+const Store = {
+  data: null,
+  blank() {
+    return {
+      inventories: [{ id: 'office', name: 'Office' }],
+      items: [], moves: [],
+      settings: { url: '', lastSync: null, expiryDays: 60, inventoryId: 'office' }
+    };
+  },
+  load() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      this.data = raw ? JSON.parse(raw) : this.blank();
+    } catch (e) { this.data = this.blank(); }
+    this.normalize();
+  },
+  normalize() {
+    const b = this.blank();
+    this.data.settings = Object.assign(b.settings, this.data.settings || {});
+    this.data.inventories = this.data.inventories || b.inventories;
+    this.data.items = this.data.items || [];
+    this.data.moves = this.data.moves || [];
+  },
+  save() {
+    try { localStorage.setItem(KEY, JSON.stringify(this.data)); }
+    catch (e) { toast('Could not save. Phone storage may be full.'); }
+  },
+  get s() { return this.data.settings; },
+  inv() { return this.s.inventoryId; },
+  items(all = false) {
+    return this.data.items.filter(i => !i.deleted && i.inventoryId === this.inv() && (all || !i.archived))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  },
+  item(id) { return this.data.items.find(i => i.id === id); },
+  moves() {
+    const ids = new Set(this.data.items.filter(i => i.inventoryId === this.inv()).map(i => i.id));
+    return this.data.moves.filter(m => !m.deleted && ids.has(m.itemId));
+  },
+  upsert(list, rec) {
+    const arr = this.data[list];
+    const i = arr.findIndex(x => x.id === rec.id);
+    rec.updatedAt = new Date().toISOString();
+    rec.synced = false;
+    if (i >= 0) arr[i] = rec; else { rec.createdAt = rec.updatedAt; arr.push(rec); }
+    this.save();
+  },
+  unsyncedCount() {
+    return this.data.items.filter(x => !x.synced).length + this.data.moves.filter(x => !x.synced).length;
+  }
+};
+
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+const fmtDate = iso => iso ? new Date(iso + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* ---------------- Domain (pure) ---------------- */
+// Signed effect of a movement on stock.
+const delta = m => m.type === 'IN' ? m.qty : m.type === 'OUT' ? -m.qty : m.qty; // ADJUST stored signed
+
+const Domain = {
+  balance(itemId, moves, excludeId) {
+    return moves.reduce((s, m) => m.itemId === itemId && m.id !== excludeId ? s + delta(m) : s, 0);
+  },
+  // First-expiring-first-out: consumption eats batches with the earliest expiry first.
+  // Returns remaining batches that have an expiry date.
+  expiringBatches(itemId, moves) {
+    const mine = moves.filter(m => m.itemId === itemId);
+    const batches = mine.filter(m => m.type === 'IN' || (m.type === 'ADJUST' && m.qty > 0))
+      .map(m => ({ expiry: m.type === 'IN' ? (m.expiry || null) : null, left: m.qty }))
+      .sort((a, b) => (a.expiry || '9999') < (b.expiry || '9999') ? -1 : 1);
+    let used = mine.reduce((s, m) => s + (m.type === 'OUT' ? m.qty : (m.type === 'ADJUST' && m.qty < 0 ? -m.qty : 0)), 0);
+    for (const b of batches) { const t = Math.min(b.left, used); b.left -= t; used -= t; if (!used) break; }
+    return batches.filter(b => b.left > 0 && b.expiry);
+  },
+  expiryStatus(itemId, moves, days) {
+    const t = today(), soon = addDays(t, days);
+    const out = { expired: 0, soon: 0, soonDate: null };
+    for (const b of this.expiringBatches(itemId, moves)) {
+      if (b.expiry < t) out.expired += b.left;
+      else if (b.expiry <= soon) { out.soon += b.left; if (!out.soonDate || b.expiry < out.soonDate) out.soonDate = b.expiry; }
+    }
+    return out;
+  },
+  monthly(items, moves, ym) {
+    const start = ym + '-01';
+    const [y, mo] = ym.split('-').map(Number);
+    const next = mo === 12 ? `${y + 1}-01-01` : `${y}-${String(mo + 1).padStart(2, '0')}-01`;
+    return items.map(it => {
+      const r = { item: it, open: 0, in: 0, out: 0, adj: 0 };
+      for (const m of moves) {
+        if (m.itemId !== it.id || m.date >= next) continue;
+        if (m.date < start) { r.open += delta(m); continue; }
+        if (m.type === 'IN') r.in += m.qty; else if (m.type === 'OUT') r.out += m.qty; else r.adj += m.qty;
+      }
+      r.close = r.open + r.in - r.out + r.adj;
+      return r;
+    });
+  }
+};
+
+/* ---------------- Sync (Apps Script) ---------------- */
+const Sync = {
+  busy: false,
+  async post(payload) {
+    const fd = new FormData();
+    fd.append('payload', JSON.stringify(payload));
+    const res = await fetch(Store.s.url, { method: 'POST', body: fd });
+    const j = await res.json();
+    if (!j.ok) throw new Error(j.error || 'Sheet returned an error');
+    return j;
+  },
+  async push(silent) {
+    if (this.busy) return;
+    if (!Store.s.url) { if (!silent) toast('Add the Sheet URL in Settings first'); return; }
+    if (!navigator.onLine) { if (!silent) toast('Offline. Will sync later.'); return; }
+    this.busy = true; UI.syncState('Syncing…');
+    try {
+      const items = Store.data.items.filter(x => !x.synced);
+      const moves = Store.data.moves.filter(x => !x.synced);
+      const stamp = new Map([...items, ...moves].map(r => [r.id, r.updatedAt]));
+      await this.post({ action: 'push', inventories: Store.data.inventories, items, moves });
+      // Mark synced only if not edited again while the request was in flight.
+      for (const r of [...Store.data.items, ...Store.data.moves])
+        if (stamp.has(r.id) && stamp.get(r.id) === r.updatedAt) r.synced = true;
+      Store.s.lastSync = new Date().toISOString(); Store.save();
+      if (!silent) toast(`Synced ${items.length + moves.length} change(s)`);
+    } catch (e) {
+      if (!silent) toast('Sync failed: ' + e.message);
+    } finally { this.busy = false; UI.render(); }
+  },
+  async pull() {
+    if (!Store.s.url) return toast('Add the Sheet URL first');
+    if (Store.unsyncedCount() && !confirm('This phone has changes not yet synced. Restoring will replace them. Continue?')) return;
+    if (!confirm('Replace all data on this phone with the data in the Sheet?')) return;
+    try {
+      UI.syncState('Restoring…');
+      const j = await this.post({ action: 'pull' });
+      const fix = r => Object.assign(r, { qty: Number(r.qty) || 0, minLevel: Number(r.minLevel) || 0,
+        archived: r.archived === true || r.archived === 'TRUE', deleted: r.deleted === true || r.deleted === 'TRUE', synced: true });
+      Store.data.items = (j.items || []).map(fix);
+      Store.data.moves = (j.moves || []).map(fix);
+      if (j.inventories && j.inventories.length) Store.data.inventories = j.inventories;
+      Store.s.lastSync = new Date().toISOString(); Store.save();
+      toast('Restored from Sheet');
+    } catch (e) { toast('Restore failed: ' + e.message); }
+    UI.render();
+  }
+};
+
+/* ---------------- UI ---------------- */
+let toastT;
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600);
+}
+const $ = id => document.getElementById(id);
+
+const UI = {
+  tab: 'stock',
+  hItem: '',
+  syncState(txt) { $('syncState').textContent = txt; },
+
+  render() {
+    const inv = Store.data.inventories.find(i => i.id === Store.inv());
+    $('hdrTitle').textContent = (inv ? inv.name : 'Office') + ' Stock';
+    $('actions').style.display = (this.tab === 'stock' || this.tab === 'history') ? 'flex' : 'none';
+    const n = Store.unsyncedCount();
+    this.syncState(n ? `${n} unsynced` : (Store.s.lastSync ? 'synced ' + ago(Store.s.lastSync) : ''));
+    ({ stock: this.stock, history: this.history, report: this.report, items: this.itemsScreen, settings: this.settings })[this.tab].call(this);
+  },
+
+  stock() {
+    const moves = Store.moves(), q = $('stockSearch').value.trim().toLowerCase();
+    // Sync reminder banner
+    const n = Store.unsyncedCount(), last = Store.s.lastSync;
+    const stale = !last || (Date.now() - new Date(last)) > SYNC_WARN_DAYS * 864e5;
+    $('syncBanner').innerHTML = n && stale
+      ? `<div class="banner"><button class="b" id="bnSync">Sync</button>${n} change(s) not backed up${last ? ' since ' + ago(last) : ''}.${Store.s.url ? '' : ' Set the Sheet URL in Settings.'}</div>` : '';
+    const bn = $('bnSync'); if (bn) bn.onclick = () => Sync.push(false);
+
+    const items = Store.items().filter(i => !q || i.name.toLowerCase().includes(q));
+    if (!Store.items().length) {
+      $('stockList').innerHTML = `<div class="empty">No items yet.<br><br><button class="b primary" onclick="UI.go('items');UI.editItem()">Add your first item</button><br><br><span class="muted">Then record today's count as an IN with source "Opening stock".</span></div>`;
+      return;
+    }
+    // Low first, then expiry warnings, then alphabetical
+    const rows = items.map(it => {
+      const bal = Domain.balance(it.id, moves);
+      const ex = Domain.expiryStatus(it.id, moves, Store.s.expiryDays);
+      return { it, bal, ex, low: it.minLevel > 0 && bal < it.minLevel };
+    }).sort((a, b) => (b.low - a.low) || ((b.ex.expired + b.ex.soon > 0) - (a.ex.expired + a.ex.soon > 0)) || a.it.name.localeCompare(b.it.name));
+
+    $('stockList').innerHTML = rows.map(({ it, bal, ex, low }) => {
+      const tags = [];
+      if (low) tags.push(`<span class="tag low">Low · min ${it.minLevel}</span>`);
+      if (ex.expired) tags.push(`<span class="tag dead">${ex.expired} expired</span>`);
+      if (ex.soon) tags.push(`<span class="tag exp">${ex.soon} expire ${fmtDate(ex.soonDate)}</span>`);
+      return `<div class="card item ${low ? 'low' : ''}" data-item="${it.id}">
+        <div><div class="name">${esc(it.name)}</div>${tags.length ? `<div class="tags">${tags.join('')}</div>` : ''}</div>
+        <div class="bal">${bal} <small>${esc(it.unit || '')}</small></div></div>`;
+    }).join('') || '<div class="empty">No match.</div>';
+    $('stockList').querySelectorAll('[data-item]').forEach(el => el.onclick = () => { this.hItem = el.dataset.item; this.go('history'); });
+  },
+
+  history() {
+    const sel = $('hItem');
+    sel.innerHTML = '<option value="">All items</option>' + Store.items(true).map(i => `<option value="${i.id}">${esc(i.name)}</option>`).join('');
+    sel.value = this.hItem;
+    const from = $('hFrom').value, to = $('hTo').value;
+    const list = Store.moves().filter(m => (!this.hItem || m.itemId === this.hItem) && (!from || m.date >= from) && (!to || m.date <= to))
+      .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || '').localeCompare(a.createdAt || ''));
+    let head = '';
+    if (this.hItem) {
+      const it = Store.item(this.hItem);
+      head = `<div class="card"><div class="item"><div class="name">${esc(it?.name)}</div><div class="bal">${Domain.balance(this.hItem, Store.moves())} <small>${esc(it?.unit || '')}</small></div></div></div>`;
+    }
+    $('historyList').innerHTML = head + (list.map(m => {
+      const it = Store.item(m.itemId);
+      const sign = m.type === 'IN' ? '+' : m.type === 'OUT' ? '−' : (m.qty > 0 ? '+' : '−');
+      const extra = [m.source, m.expiry ? 'exp ' + fmtDate(m.expiry) : '', m.note].filter(Boolean).map(esc).join(' · ');
+      return `<div class="card mv" data-mv="${m.id}">
+        <div><div class="name">${esc(it?.name || '?')}</div><div class="muted">${fmtDate(m.date)} · ${m.type}${extra ? ' · ' + extra : ''}${m.synced ? '' : ' · <span style="color:var(--warn)">unsynced</span>'}</div></div>
+        <div class="q ${m.type}">${sign}${Math.abs(m.qty)}</div></div>`;
+    }).join('') || '<div class="empty">No movements.</div>');
+    $('historyList').querySelectorAll('[data-mv]').forEach(el => el.onclick = () => this.editMove(el.dataset.mv));
+  },
+
+  report() {
+    if (!$('rMonth').value) $('rMonth').value = today().slice(0, 7);
+    const ym = $('rMonth').value;
+    const rows = Domain.monthly(Store.items(true), Store.moves(), ym)
+      .filter(r => !r.item.archived || r.open || r.in || r.out || r.adj);
+    const anyAdj = rows.some(r => r.adj);
+    const monthName = new Date(ym + '-01T00:00:00').toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    $('rPrintTitle').textContent = `Office Stock: Monthly Report, ${monthName}`;
+    $('rTable').innerHTML = `<thead><tr><th>Item</th><th>Opening</th><th>In</th><th>Out</th>${anyAdj ? '<th>Adjust</th>' : ''}<th>Closing</th></tr></thead>
+      <tbody>${rows.map(r => `<tr><td>${esc(r.item.name)} <span class="muted">${esc(r.item.unit || '')}</span></td><td>${r.open}</td>
+        <td style="color:var(--in)">${r.in || ''}</td><td style="color:var(--out)">${r.out || ''}</td>${anyAdj ? `<td>${r.adj ? (r.adj > 0 ? '+' : '') + r.adj : ''}</td>` : ''}
+        <td><b>${r.close}</b></td></tr>`).join('') || `<tr><td colspan="6" class="empty">No items.</td></tr>`}</tbody>`;
+    this._report = { rows, ym, anyAdj };
+  },
+
+  itemsScreen() {
+    const moves = Store.moves();
+    $('itemsList').innerHTML = Store.items(true).map(it => `<div class="card item" data-it="${it.id}">
+      <div><div class="name">${esc(it.name)}${it.archived ? ' <span class="tag">archived</span>' : ''}</div>
+      <div class="muted">${esc(it.unit || '-')} · min ${it.minLevel || 0}</div></div>
+      <div class="bal">${Domain.balance(it.id, moves)}</div></div>`).join('') || '<div class="empty">No items yet.</div>';
+    $('itemsList').querySelectorAll('[data-it]').forEach(el => el.onclick = () => this.editItem(el.dataset.it));
+  },
+
+  settings() {
+    $('sUrl').value = Store.s.url;
+    $('sExp').value = Store.s.expiryDays;
+    const n = Store.unsyncedCount();
+    $('sLast').textContent = (Store.s.lastSync ? 'Last synced ' + new Date(Store.s.lastSync).toLocaleString() : 'Never synced') + (n ? ` · ${n} change(s) waiting` : '');
+  },
+
+  go(tab) {
+    this.tab = tab;
+    document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === 'scr-' + tab));
+    document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+    window.scrollTo(0, 0);
+    this.render();
+  },
+
+  /* ----- Movement form ----- */
+  mv: null,
+  newMove(type) {
+    if (!Store.items().length) { toast('Add an item first'); this.go('items'); return this.editItem(); }
+    this.mv = { id: null, type, itemId: this.tab === 'history' && this.hItem ? this.hItem : '', sign: 1 };
+    this.openMove({ date: today() });
+  },
+  editMove(id) {
+    const m = Store.data.moves.find(x => x.id === id); if (!m) return;
+    this.mv = { id, type: m.type, itemId: m.itemId, sign: m.qty < 0 ? -1 : 1 };
+    this.openMove(m);
+  },
+  openMove(m) {
+    const isEdit = !!this.mv.id;
+    $('mvTitle').textContent = isEdit ? 'Edit movement' : 'New movement';
+    $('mvItem').innerHTML = '<option value="">Choose item…</option>' +
+      Store.items(isEdit).map(i => `<option value="${i.id}">${esc(i.name)}${i.unit ? ' (' + esc(i.unit) + ')' : ''}</option>`).join('');
+    $('mvItem').value = this.mv.itemId;
+    $('mvQty').value = m.qty ? Math.abs(m.qty) : '';
+    $('mvDate').value = m.date || today();
+    $('mvSource').value = m.source || '';
+    $('mvExpiry').value = m.expiry || '';
+    $('mvNote').value = m.note || '';
+    $('mvErr').textContent = '';
+    $('mvDelete').style.display = isEdit ? '' : 'none';
+    const srcs = [...new Set(['Opening stock', 'HQ issue', ...Store.moves().map(x => x.source).filter(Boolean)])];
+    $('sourceList').innerHTML = srcs.map(s => `<option value="${esc(s)}">`).join('');
+    this.paintMoveType();
+    $('mvDlg').showModal();
+    if (!this.mv.itemId) $('mvItem').focus(); else $('mvQty').focus();
+  },
+  paintMoveType() {
+    const t = this.mv.type;
+    document.querySelectorAll('#mvType button').forEach(b => b.className = b.dataset.t === t ? 'on ' + t : '');
+    document.querySelectorAll('#mvSign button').forEach(b => b.className = Number(b.dataset.s) === this.mv.sign ? 'on plain' : '');
+    $('mvInFields').style.display = t === 'IN' ? '' : 'none';
+    $('mvSignWrap').style.display = t === 'ADJUST' ? '' : 'none';
+    $('mvNoteLbl').textContent = t === 'ADJUST' ? 'Reason (required)' : 'Note (optional)';
+    $('mvSave').className = 'b primary';
+    this.paintBal();
+  },
+  paintBal() {
+    const id = $('mvItem').value;
+    $('mvBal').textContent = id ? `On hand: ${Domain.balance(id, Store.moves(), this.mv.id)} ${Store.item(id)?.unit || ''}` : '';
+  },
+  saveMove() {
+    const t = this.mv.type, itemId = $('mvItem').value, qty = parseInt($('mvQty').value, 10);
+    const date = $('mvDate').value, note = $('mvNote').value.trim();
+    const err = msg => { $('mvErr').textContent = msg; return false; };
+    if (!itemId) return err('Choose an item.');
+    if (!(qty > 0)) return err('Enter a quantity of 1 or more.');
+    if (!date) return err('Pick a date.');
+    if (t === 'ADJUST' && !note) return err('Give a reason for the adjustment.');
+    const signed = t === 'ADJUST' ? qty * this.mv.sign : qty;
+    // No negative stock: check the running balance in date order, so a back-dated OUT can't go below zero.
+    const others = Store.moves().filter(m => m.itemId === itemId && m.id !== this.mv.id);
+    const trial = [...others, { id: '_', itemId, type: t, qty: signed, date, createdAt: '~' }]
+      .sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || '').localeCompare(b.createdAt || ''));
+    let run = 0;
+    for (const m of trial) { run += delta(m); if (run < 0) {
+      const bal = Domain.balance(itemId, others);
+      return err(m.id === '_' && date >= (others.map(o => o.date).sort().pop() || '')
+        ? `Only ${bal} on hand. You can't take out more than that.`
+        : `This would make stock go below zero on ${fmtDate(m.date)}. Check the dates.`); } }
+    const old = this.mv.id ? Store.data.moves.find(x => x.id === this.mv.id) : {};
+    const rec = Object.assign({}, old, {
+      id: this.mv.id || uid(), itemId, type: t, qty: signed, date, note,
+      source: t === 'IN' ? $('mvSource').value.trim() : '',
+      expiry: t === 'IN' ? $('mvExpiry').value : '', deleted: false
+    });
+    Store.upsert('moves', rec);
+    $('mvDlg').close();
+    toast(`${t === 'IN' ? 'Added' : t === 'OUT' ? 'Took out' : 'Adjusted'} ${Math.abs(signed)} ${Store.item(itemId)?.name || ''}`);
+    this.render();
+    Sync.push(true);
+  },
+  deleteMove() {
+    const m = Store.data.moves.find(x => x.id === this.mv.id); if (!m) return;
+    // Removing an IN must not push stock below zero
+    const rest = Store.moves().filter(x => x.itemId === m.itemId && x.id !== m.id)
+      .sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || '').localeCompare(b.createdAt || ''));
+    let run = 0;
+    for (const x of rest) { run += delta(x); if (run < 0) { $('mvErr').textContent = "Can't delete: later stock-outs depend on this entry."; return; } }
+    if (!confirm('Delete this movement?')) return;
+    Store.upsert('moves', Object.assign({}, m, { deleted: true }));
+    $('mvDlg').close(); this.render(); Sync.push(true);
+  },
+
+  /* ----- Item form ----- */
+  itId: null,
+  editItem(id) {
+    this.itId = id || null;
+    const it = id ? Store.item(id) : { name: '', unit: 'pcs', minLevel: 0, archived: false };
+    $('itTitle').textContent = id ? 'Edit item' : 'New item';
+    $('itName').value = it.name; $('itUnit').value = it.unit || ''; $('itMin').value = it.minLevel || 0;
+    $('itArchived').checked = !!it.archived; $('itErr').textContent = '';
+    $('itDelete').style.display = id ? '' : 'none';
+    $('itDlg').showModal(); $('itName').focus();
+  },
+  saveItem() {
+    const name = $('itName').value.trim();
+    if (!name) { $('itErr').textContent = 'Enter a name.'; return; }
+    const dup = Store.items(true).find(i => i.name.toLowerCase() === name.toLowerCase() && i.id !== this.itId);
+    if (dup) { $('itErr').textContent = 'An item with that name already exists.'; return; }
+    const old = this.itId ? Store.item(this.itId) : {};
+    Store.upsert('items', Object.assign({}, old, {
+      id: this.itId || uid(), inventoryId: old.inventoryId || Store.inv(), name,
+      unit: $('itUnit').value.trim(), minLevel: Math.max(0, parseInt($('itMin').value, 10) || 0),
+      archived: $('itArchived').checked, deleted: false
+    }));
+    $('itDlg').close(); this.render(); Sync.push(true);
+  },
+  deleteItem() {
+    const used = Store.moves().some(m => m.itemId === this.itId);
+    if (used) { $('itErr').textContent = 'This item has stock history. Archive it instead.'; return; }
+    if (!confirm('Delete this item?')) return;
+    Store.upsert('items', Object.assign({}, Store.item(this.itId), { deleted: true }));
+    $('itDlg').close(); this.render(); Sync.push(true);
+  }
+};
+
+function ago(iso) {
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 90) return 'just now';
+  if (s < 3600) return Math.round(s / 60) + 'm ago';
+  if (s < 86400) return Math.round(s / 3600) + 'h ago';
+  return Math.round(s / 86400) + 'd ago';
+}
+
+/* ---------------- Wiring ---------------- */
+Store.load();
+document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => { if (b.dataset.tab !== 'history') UI.hItem = ''; UI.go(b.dataset.tab); });
+document.querySelectorAll('[data-new]').forEach(b => b.onclick = () => UI.newMove(b.dataset.new));
+$('stockSearch').oninput = () => UI.render();
+$('hItem').onchange = e => { UI.hItem = e.target.value; UI.render(); };
+$('hFrom').onchange = $('hTo').onchange = () => UI.render();
+$('rMonth').onchange = () => UI.render();
+$('rPrint').onclick = () => window.print();
+$('rCsv').onclick = () => {
+  const { rows, ym, anyAdj } = UI._report;
+  const q = v => `"${String(v).replace(/"/g, '""')}"`;
+  const lines = [['Item', 'Unit', 'Opening', 'In', 'Out', ...(anyAdj ? ['Adjust'] : []), 'Closing'].map(q).join(',')]
+    .concat(rows.map(r => [r.item.name, r.item.unit || '', r.open, r.in, r.out, ...(anyAdj ? [r.adj] : []), r.close].map(q).join(',')));
+  download(`office-stock-${ym}.csv`, lines.join('\n'), 'text/csv');
+};
+
+document.querySelectorAll('#mvType button').forEach(b => b.onclick = () => { UI.mv.type = b.dataset.t; UI.paintMoveType(); });
+document.querySelectorAll('#mvSign button').forEach(b => b.onclick = () => { UI.mv.sign = Number(b.dataset.s); UI.paintMoveType(); });
+$('mvItem').onchange = () => UI.paintBal();
+$('mvForm').onsubmit = e => { e.preventDefault(); UI.saveMove(); };
+$('mvCancel').onclick = () => $('mvDlg').close();
+$('mvDelete').onclick = () => UI.deleteMove();
+$('addItemBtn').onclick = () => UI.editItem();
+$('itForm').onsubmit = e => { e.preventDefault(); UI.saveItem(); };
+$('itCancel').onclick = () => $('itDlg').close();
+$('itDelete').onclick = () => UI.deleteItem();
+
+$('sUrl').onchange = e => { Store.s.url = e.target.value.trim(); Store.save(); UI.render(); };
+$('sExp').onchange = e => { Store.s.expiryDays = Math.min(365, Math.max(1, parseInt(e.target.value, 10) || 60)); Store.save(); UI.render(); };
+$('sSync').onclick = () => { Store.s.url = $('sUrl').value.trim(); Store.save(); Sync.push(false); };
+$('sPull').onclick = () => { Store.s.url = $('sUrl').value.trim(); Store.save(); Sync.pull(); };
+$('sExport').onclick = () => download(`stocklog-backup-${today()}.json`, JSON.stringify(Store.data, null, 1), 'application/json');
+$('sImport').onclick = () => $('sImportFile').click();
+$('sImportFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const d = JSON.parse(await f.text());
+    if (!Array.isArray(d.items) || !Array.isArray(d.moves)) throw new Error('Not a Stock Log backup');
+    if (!confirm(`Replace all data with this backup (${d.items.length} items, ${d.moves.length} movements)?`)) return;
+    const url = Store.s.url;
+    d.items.forEach(x => x.synced = false); d.moves.forEach(x => x.synced = false);
+    Store.data = d; Store.normalize();
+    if (!Store.s.url) Store.s.url = url;
+    Store.save(); toast('Backup imported'); UI.render();
+  } catch (err) { toast('Import failed: ' + err.message); }
+};
+
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+
+window.addEventListener('online', () => Sync.push(true));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { UI.render(); Sync.push(true); } });
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+UI.render();
+Sync.push(true);
+</script>
+</body>
+</html>
