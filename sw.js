@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Bump VERSION whenever you upload a new index.html.
-const VERSION = 'stocklog-v3';
+const VERSION = 'stocklog-v4';
 const SHELL = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'logo.svg', 'favicon-32.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

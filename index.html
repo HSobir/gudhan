@@ -149,6 +149,8 @@ h3{font-size:14px;color:var(--muted);margin:18px 0 8px;text-transform:uppercase;
     <div class="card">
       <label for="sUrl">Apps Script web app URL</label>
       <input id="sUrl" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+      <label for="sKey">Sync key (must match SYNC_KEY in Code.gs)</label>
+      <input id="sKey" type="password" autocomplete="off">
       <div class="hint" id="sLast"></div>
       <div class="row" style="margin-top:10px">
         <button class="b primary" id="sSync">Sync now</button>
@@ -270,7 +272,7 @@ const Store = {
     return {
       inventories: [{ id: 'office', name: 'Office' }],
       items: [], moves: [],
-      settings: { url: '', lastSync: null, expiryDays: 60, inventoryId: 'office' }
+      settings: { url: '', key: '', lastSync: null, expiryDays: 60, inventoryId: 'office' }
     };
   },
   load() {
@@ -317,8 +319,9 @@ const Store = {
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
-const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+const addDays = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1, d + n)); return t.toISOString().slice(0, 10); };
 const fmtDate = iso => iso ? new Date(iso + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+const isTrue = v => v === true || String(v).toUpperCase() === 'TRUE';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /* ---------------- Domain (pure) ---------------- */
@@ -349,6 +352,14 @@ const Domain = {
     }
     return out;
   },
+  // True if the running balance (in date order) never drops below zero.
+  neverNegative(moves) {
+    let run = 0;
+    for (const m of [...moves].sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || '').localeCompare(b.createdAt || ''))) {
+      run += delta(m); if (run < 0) return false;
+    }
+    return true;
+  },
   monthly(items, moves, ym) {
     const start = ym + '-01';
     const [y, mo] = ym.split('-').map(Number);
@@ -371,9 +382,10 @@ const Sync = {
   busy: false,
   async post(payload) {
     const fd = new FormData();
-    fd.append('payload', JSON.stringify(payload));
+    fd.append('payload', JSON.stringify(Object.assign({ key: Store.s.key }, payload)));
     const res = await fetch(Store.s.url, { method: 'POST', body: fd });
-    const j = await res.json();
+    let j;
+    try { j = await res.json(); } catch (e) { throw new Error('Unexpected reply. Check the URL and that the script is deployed for "Anyone"'); }
     if (!j.ok) throw new Error(j.error || 'Sheet returned an error');
     return j;
   },
@@ -404,7 +416,7 @@ const Sync = {
       UI.syncState('Restoring…');
       const j = await this.post({ action: 'pull' });
       const fix = r => Object.assign(r, { qty: Number(r.qty) || 0, minLevel: Number(r.minLevel) || 0,
-        archived: r.archived === true || r.archived === 'TRUE', deleted: r.deleted === true || r.deleted === 'TRUE', synced: true });
+        archived: isTrue(r.archived), deleted: isTrue(r.deleted), synced: true });
       Store.data.items = (j.items || []).map(fix);
       Store.data.moves = (j.moves || []).map(fix);
       if (j.inventories && j.inventories.length) Store.data.inventories = j.inventories;
@@ -464,7 +476,7 @@ const UI = {
       if (low) tags.push(`<span class="tag low">Low · min ${it.minLevel}</span>`);
       if (ex.expired) tags.push(`<span class="tag dead">${ex.expired} expired</span>`);
       if (ex.soon) tags.push(`<span class="tag exp">${ex.soon} expire ${fmtDate(ex.soonDate)}</span>`);
-      return `<div class="card item ${low ? 'low' : ''}" data-item="${it.id}">
+      return `<div class="card item ${low ? 'low' : ''}" data-item="${esc(it.id)}">
         <div><div class="name">${esc(it.name)}</div>${tags.length ? `<div class="tags">${tags.join('')}</div>` : ''}</div>
         <div class="bal">${bal} <small>${esc(it.unit || '')}</small></div></div>`;
     }).join('') || '<div class="empty">No match.</div>';
@@ -473,7 +485,7 @@ const UI = {
 
   history() {
     const sel = $('hItem');
-    sel.innerHTML = '<option value="">All items</option>' + Store.items(true).map(i => `<option value="${i.id}">${esc(i.name)}</option>`).join('');
+    sel.innerHTML = '<option value="">All items</option>' + Store.items(true).map(i => `<option value="${esc(i.id)}">${esc(i.name)}</option>`).join('');
     sel.value = this.hItem;
     const from = $('hFrom').value, to = $('hTo').value;
     const list = Store.moves().filter(m => (!this.hItem || m.itemId === this.hItem) && (!from || m.date >= from) && (!to || m.date <= to))
@@ -487,7 +499,7 @@ const UI = {
       const it = Store.item(m.itemId);
       const sign = m.type === 'IN' ? '+' : m.type === 'OUT' ? '−' : (m.qty > 0 ? '+' : '−');
       const extra = [m.source, m.expiry ? 'exp ' + fmtDate(m.expiry) : '', m.note].filter(Boolean).map(esc).join(' · ');
-      return `<div class="card mv" data-mv="${m.id}">
+      return `<div class="card mv" data-mv="${esc(m.id)}">
         <div><div class="name">${esc(it?.name || '?')}</div><div class="muted">${fmtDate(m.date)} · ${m.type}${extra ? ' · ' + extra : ''}${m.synced ? '' : ' · <span style="color:var(--warn)">unsynced</span>'}</div></div>
         <div class="q ${m.type}">${sign}${Math.abs(m.qty)}</div></div>`;
     }).join('') || '<div class="empty">No movements.</div>');
@@ -511,7 +523,7 @@ const UI = {
 
   itemsScreen() {
     const moves = Store.moves();
-    $('itemsList').innerHTML = Store.items(true).map(it => `<div class="card item" data-it="${it.id}">
+    $('itemsList').innerHTML = Store.items(true).map(it => `<div class="card item" data-it="${esc(it.id)}">
       <div><div class="name">${esc(it.name)}${it.archived ? ' <span class="tag">archived</span>' : ''}</div>
       <div class="muted">${esc(it.unit || '-')} · min ${it.minLevel || 0}</div></div>
       <div class="bal">${Domain.balance(it.id, moves)}</div></div>`).join('') || '<div class="empty">No items yet.</div>';
@@ -520,6 +532,7 @@ const UI = {
 
   settings() {
     $('sUrl').value = Store.s.url;
+    $('sKey').value = Store.s.key;
     $('sExp').value = Store.s.expiryDays;
     const n = Store.unsyncedCount();
     $('sLast').textContent = (Store.s.lastSync ? 'Last synced ' + new Date(Store.s.lastSync).toLocaleString() : 'Never synced') + (n ? ` · ${n} change(s) waiting` : '');
@@ -549,7 +562,7 @@ const UI = {
     const isEdit = !!this.mv.id;
     $('mvTitle').textContent = isEdit ? 'Edit movement' : 'New movement';
     $('mvItem').innerHTML = '<option value="">Choose item…</option>' +
-      Store.items(isEdit).map(i => `<option value="${i.id}">${esc(i.name)}${i.unit ? ' (' + esc(i.unit) + ')' : ''}</option>`).join('');
+      Store.items(isEdit).map(i => `<option value="${esc(i.id)}">${esc(i.name)}${i.unit ? ' (' + esc(i.unit) + ')' : ''}</option>`).join('');
     $('mvItem').value = this.mv.itemId;
     $('mvQty').value = m.qty ? Math.abs(m.qty) : '';
     $('mvDate').value = m.date || today();
@@ -579,11 +592,11 @@ const UI = {
     $('mvBal').textContent = id ? `On hand: ${Domain.balance(id, Store.moves(), this.mv.id)} ${Store.item(id)?.unit || ''}` : '';
   },
   saveMove() {
-    const t = this.mv.type, itemId = $('mvItem').value, qty = parseInt($('mvQty').value, 10);
+    const t = this.mv.type, itemId = $('mvItem').value, qtyRaw = $('mvQty').value.trim(), qty = /^\d+$/.test(qtyRaw) ? parseInt(qtyRaw, 10) : NaN;
     const date = $('mvDate').value, note = $('mvNote').value.trim();
     const err = msg => { $('mvErr').textContent = msg; return false; };
     if (!itemId) return err('Choose an item.');
-    if (!(qty > 0)) return err('Enter a quantity of 1 or more.');
+    if (!(qty > 0)) return err('Enter a whole number, 1 or more.');
     if (!date) return err('Pick a date.');
     if (t === 'ADJUST' && !note) return err('Give a reason for the adjustment.');
     const signed = t === 'ADJUST' ? qty * this.mv.sign : qty;
@@ -598,6 +611,8 @@ const UI = {
         ? `Only ${bal} on hand. You can't take out more than that.`
         : `This would make stock go below zero on ${fmtDate(m.date)}. Check the dates.`); } }
     const old = this.mv.id ? Store.data.moves.find(x => x.id === this.mv.id) : {};
+    if (old.itemId && old.itemId !== itemId && !Domain.neverNegative(Store.moves().filter(m => m.itemId === old.itemId && m.id !== old.id)))
+      return err(`Can't move this entry: ${Store.item(old.itemId)?.name || 'the old item'} would go below zero.`);
     const rec = Object.assign({}, old, {
       id: this.mv.id || uid(), itemId, type: t, qty: signed, date, note,
       source: t === 'IN' ? $('mvSource').value.trim() : '',
@@ -612,10 +627,8 @@ const UI = {
   deleteMove() {
     const m = Store.data.moves.find(x => x.id === this.mv.id); if (!m) return;
     // Removing an IN must not push stock below zero
-    const rest = Store.moves().filter(x => x.itemId === m.itemId && x.id !== m.id)
-      .sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || '').localeCompare(b.createdAt || ''));
-    let run = 0;
-    for (const x of rest) { run += delta(x); if (run < 0) { $('mvErr').textContent = "Can't delete: later stock-outs depend on this entry."; return; } }
+    const rest = Store.moves().filter(x => x.itemId === m.itemId && x.id !== m.id);
+    if (!Domain.neverNegative(rest)) { $('mvErr').textContent = "Can't delete: later stock-outs depend on this entry."; return; }
     if (!confirm('Delete this movement?')) return;
     Store.upsert('moves', Object.assign({}, m, { deleted: true }));
     $('mvDlg').close(); this.render(); Sync.push(true);
@@ -691,10 +704,12 @@ $('itCancel').onclick = () => $('itDlg').close();
 $('itDelete').onclick = () => UI.deleteItem();
 
 $('sUrl').onchange = e => { Store.s.url = e.target.value.trim(); Store.save(); UI.render(); };
+$('sKey').onchange = e => { Store.s.key = e.target.value.trim(); Store.save(); };
 $('sExp').onchange = e => { Store.s.expiryDays = Math.min(365, Math.max(1, parseInt(e.target.value, 10) || 60)); Store.save(); UI.render(); };
-$('sSync').onclick = () => { Store.s.url = $('sUrl').value.trim(); Store.save(); Sync.push(false); };
-$('sPull').onclick = () => { Store.s.url = $('sUrl').value.trim(); Store.save(); Sync.pull(); };
-$('sExport').onclick = () => download(`stocklog-backup-${today()}.json`, JSON.stringify(Store.data, null, 1), 'application/json');
+const readSyncFields = () => { Store.s.url = $('sUrl').value.trim(); Store.s.key = $('sKey').value.trim(); Store.save(); };
+$('sSync').onclick = () => { readSyncFields(); Sync.push(false); };
+$('sPull').onclick = () => { readSyncFields(); Sync.pull(); };
+$('sExport').onclick = () => download(`stocklog-backup-${today()}.json`, JSON.stringify(Object.assign({}, Store.data, { settings: Object.assign({}, Store.s, { key: '' }) }), null, 1), 'application/json');
 $('sImport').onclick = () => $('sImportFile').click();
 $('sImportFile').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -702,10 +717,11 @@ $('sImportFile').onchange = async e => {
     const d = JSON.parse(await f.text());
     if (!Array.isArray(d.items) || !Array.isArray(d.moves)) throw new Error('Not a Stock Log backup');
     if (!confirm(`Replace all data with this backup (${d.items.length} items, ${d.moves.length} movements)?`)) return;
-    const url = Store.s.url;
+    const url = Store.s.url, key = Store.s.key;
     d.items.forEach(x => x.synced = false); d.moves.forEach(x => x.synced = false);
     Store.data = d; Store.normalize();
     if (!Store.s.url) Store.s.url = url;
+    if (!Store.s.key) Store.s.key = key;
     Store.save(); toast('Backup imported'); UI.render();
   } catch (err) { toast('Import failed: ' + err.message); }
 };
@@ -721,6 +737,7 @@ window.addEventListener('online', () => Sync.push(true));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { UI.render(); Sync.push(true); } });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 UI.render();
 Sync.push(true);
 </script>
