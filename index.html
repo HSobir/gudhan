@@ -106,7 +106,7 @@ h3{font-size:14px;color:var(--muted);margin:18px 0 8px;text-transform:uppercase;
   <!-- STOCK -->
   <section class="screen on" id="scr-stock">
     <div id="syncBanner"></div>
-    <input id="stockSearch" type="search" placeholder="Search items…" autocomplete="off">
+    <input id="stockSearch" type="search" placeholder="Search name or product ID…" autocomplete="off">
     <div style="height:10px"></div>
     <div class="list" id="stockList"></div>
   </section>
@@ -235,6 +235,8 @@ h3{font-size:14px;color:var(--muted);margin:18px 0 8px;text-transform:uppercase;
     <h2 id="itTitle">Item</h2>
     <label for="itName">Name</label>
     <input id="itName" autocomplete="off" placeholder="e.g. Swab kits">
+    <label for="itCode">Product ID / Serial no. (optional)</label>
+    <input id="itCode" autocomplete="off" placeholder="e.g. SK-2041" style="text-transform:none">
     <div class="row">
       <div><label for="itUnit">Unit</label><input id="itUnit" list="unitList" placeholder="pcs"></div>
       <div><label for="itMin">Minimum level</label><input id="itMin" type="number" min="0" step="1" inputmode="numeric"></div>
@@ -459,7 +461,7 @@ const UI = {
       ? `<div class="banner"><button class="b" id="bnSync">Sync</button>${n} change(s) not backed up${last ? ' since ' + ago(last) : ''}.${Store.s.url ? '' : ' Set the Sheet URL in Settings.'}</div>` : '';
     const bn = $('bnSync'); if (bn) bn.onclick = () => Sync.push(false);
 
-    const items = Store.items().filter(i => !q || i.name.toLowerCase().includes(q));
+    const items = Store.items().filter(i => !q || i.name.toLowerCase().includes(q) || (i.code || '').toLowerCase().includes(q));
     if (!Store.items().length) {
       $('stockList').innerHTML = `<div class="empty">No items yet.<br><br><button class="b primary" onclick="UI.go('items');UI.editItem()">Add your first item</button><br><br><span class="muted">Then record today's count as an IN with source "Opening stock".</span></div>`;
       return;
@@ -477,7 +479,7 @@ const UI = {
       if (ex.expired) tags.push(`<span class="tag dead">${ex.expired} expired</span>`);
       if (ex.soon) tags.push(`<span class="tag exp">${ex.soon} expire ${fmtDate(ex.soonDate)}</span>`);
       return `<div class="card item ${low ? 'low' : ''}" data-item="${esc(it.id)}">
-        <div><div class="name">${esc(it.name)}</div>${tags.length ? `<div class="tags">${tags.join('')}</div>` : ''}</div>
+        <div><div class="name">${esc(it.name)}</div>${it.code ? `<div class="muted">ID: ${esc(it.code)}</div>` : ''}${tags.length ? `<div class="tags">${tags.join('')}</div>` : ''}</div>
         <div class="bal">${bal} <small>${esc(it.unit || '')}</small></div></div>`;
     }).join('') || '<div class="empty">No match.</div>';
     $('stockList').querySelectorAll('[data-item]').forEach(el => el.onclick = () => { this.hItem = el.dataset.item; this.go('history'); });
@@ -515,7 +517,7 @@ const UI = {
     const monthName = new Date(ym + '-01T00:00:00').toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
     $('rPrintTitle').textContent = `Office Stock: Monthly Report, ${monthName}`;
     $('rTable').innerHTML = `<thead><tr><th>Item</th><th>Opening</th><th>In</th><th>Out</th>${anyAdj ? '<th>Adjust</th>' : ''}<th>Closing</th></tr></thead>
-      <tbody>${rows.map(r => `<tr><td>${esc(r.item.name)} <span class="muted">${esc(r.item.unit || '')}</span></td><td>${r.open}</td>
+      <tbody>${rows.map(r => `<tr><td>${esc(r.item.name)} <span class="muted">${esc(r.item.unit || '')}</span>${r.item.code ? `<div class="muted">${esc(r.item.code)}</div>` : ''}</td><td>${r.open}</td>
         <td style="color:var(--in)">${r.in || ''}</td><td style="color:var(--out)">${r.out || ''}</td>${anyAdj ? `<td>${r.adj ? (r.adj > 0 ? '+' : '') + r.adj : ''}</td>` : ''}
         <td><b>${r.close}</b></td></tr>`).join('') || `<tr><td colspan="6" class="empty">No items.</td></tr>`}</tbody>`;
     this._report = { rows, ym, anyAdj };
@@ -525,7 +527,7 @@ const UI = {
     const moves = Store.moves();
     $('itemsList').innerHTML = Store.items(true).map(it => `<div class="card item" data-it="${esc(it.id)}">
       <div><div class="name">${esc(it.name)}${it.archived ? ' <span class="tag">archived</span>' : ''}</div>
-      <div class="muted">${esc(it.unit || '-')} · min ${it.minLevel || 0}</div></div>
+      <div class="muted">${it.code ? 'ID ' + esc(it.code) + ' · ' : ''}${esc(it.unit || '-')} · min ${it.minLevel || 0}</div></div>
       <div class="bal">${Domain.balance(it.id, moves)}</div></div>`).join('') || '<div class="empty">No items yet.</div>';
     $('itemsList').querySelectorAll('[data-it]').forEach(el => el.onclick = () => this.editItem(el.dataset.it));
   },
@@ -562,7 +564,7 @@ const UI = {
     const isEdit = !!this.mv.id;
     $('mvTitle').textContent = isEdit ? 'Edit movement' : 'New movement';
     $('mvItem').innerHTML = '<option value="">Choose item…</option>' +
-      Store.items(isEdit).map(i => `<option value="${esc(i.id)}">${esc(i.name)}${i.unit ? ' (' + esc(i.unit) + ')' : ''}</option>`).join('');
+      Store.items(isEdit).map(i => `<option value="${esc(i.id)}">${esc(i.name)}${i.unit ? ' (' + esc(i.unit) + ')' : ''}${i.code ? ' · ' + esc(i.code) : ''}</option>`).join('');
     $('mvItem').value = this.mv.itemId;
     $('mvQty').value = m.qty ? Math.abs(m.qty) : '';
     $('mvDate').value = m.date || today();
@@ -640,7 +642,7 @@ const UI = {
     this.itId = id || null;
     const it = id ? Store.item(id) : { name: '', unit: 'pcs', minLevel: 0, archived: false };
     $('itTitle').textContent = id ? 'Edit item' : 'New item';
-    $('itName').value = it.name; $('itUnit').value = it.unit || ''; $('itMin').value = it.minLevel || 0;
+    $('itName').value = it.name; $('itCode').value = it.code || ''; $('itUnit').value = it.unit || ''; $('itMin').value = it.minLevel || 0;
     $('itArchived').checked = !!it.archived; $('itErr').textContent = '';
     $('itDelete').style.display = id ? '' : 'none';
     $('itDlg').showModal(); $('itName').focus();
@@ -650,10 +652,13 @@ const UI = {
     if (!name) { $('itErr').textContent = 'Enter a name.'; return; }
     const dup = Store.items(true).find(i => i.name.toLowerCase() === name.toLowerCase() && i.id !== this.itId);
     if (dup) { $('itErr').textContent = 'An item with that name already exists.'; return; }
+    const code = $('itCode').value.trim();
+    const dupCode = code && Store.items(true).find(i => (i.code || '').toLowerCase() === code.toLowerCase() && i.id !== this.itId);
+    if (dupCode) { $('itErr').textContent = `Product ID already used by ${dupCode.name}.`; return; }
     const old = this.itId ? Store.item(this.itId) : {};
     Store.upsert('items', Object.assign({}, old, {
       id: this.itId || uid(), inventoryId: old.inventoryId || Store.inv(), name,
-      unit: $('itUnit').value.trim(), minLevel: Math.max(0, parseInt($('itMin').value, 10) || 0),
+      code, unit: $('itUnit').value.trim(), minLevel: Math.max(0, parseInt($('itMin').value, 10) || 0),
       archived: $('itArchived').checked, deleted: false
     }));
     $('itDlg').close(); this.render(); Sync.push(true);
@@ -687,8 +692,8 @@ $('rPrint').onclick = () => window.print();
 $('rCsv').onclick = () => {
   const { rows, ym, anyAdj } = UI._report;
   const q = v => `"${String(v).replace(/"/g, '""')}"`;
-  const lines = [['Item', 'Unit', 'Opening', 'In', 'Out', ...(anyAdj ? ['Adjust'] : []), 'Closing'].map(q).join(',')]
-    .concat(rows.map(r => [r.item.name, r.item.unit || '', r.open, r.in, r.out, ...(anyAdj ? [r.adj] : []), r.close].map(q).join(',')));
+  const lines = [['Item', 'Product ID', 'Unit', 'Opening', 'In', 'Out', ...(anyAdj ? ['Adjust'] : []), 'Closing'].map(q).join(',')]
+    .concat(rows.map(r => [r.item.name, r.item.code || '', r.item.unit || '', r.open, r.in, r.out, ...(anyAdj ? [r.adj] : []), r.close].map(q).join(',')));
   download(`office-stock-${ym}.csv`, lines.join('\n'), 'text/csv');
 };
 
