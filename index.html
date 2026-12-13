@@ -61,6 +61,16 @@ button{font-family:inherit;cursor:pointer}
 .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 .tag{font-size:12px;padding:2px 8px;border-radius:20px;background:var(--panel2);color:var(--muted)}
 .tag.low{background:#3d1414;color:var(--low)}.tag.exp{background:#3a2a05;color:var(--warn)}
+.dash{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;text-align:left;color:var(--text);font:inherit}
+.tile .k{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.tile .v{font-size:26px;font-weight:800;line-height:1.15;margin-top:2px}
+.tile .s{font-size:12px;color:var(--muted)}
+.tile.wide{grid-column:1/-1}
+.tile.inout{display:flex;gap:0;padding:0}.tile.inout>div{flex:1;padding:12px 14px}.tile.inout>div+div{border-left:1px solid var(--line)}
+.tile.alert-low{border-color:#6b2020}.tile.alert-low .v{color:var(--low)}
+.tile.alert-exp{border-color:#5a430d}.tile.alert-exp .v{color:var(--warn)}
+.tile.on{outline:2px solid var(--accent)}
 .tag.dead{background:#3d1414;color:var(--low)}
 .mv{display:flex;justify-content:space-between;gap:10px}
 .mv .q{font-weight:700;white-space:nowrap}
@@ -106,6 +116,12 @@ h3{font-size:14px;color:var(--muted);margin:18px 0 8px;text-transform:uppercase;
   <!-- STOCK -->
   <section class="screen on" id="scr-stock">
     <div id="syncBanner"></div>
+    <div id="dash"></div>
+    <div class="seg" id="stockFilter" style="margin-bottom:8px">
+      <button type="button" data-f="all">All</button>
+      <button type="button" data-f="low">Low</button>
+      <button type="button" data-f="exp">Expiring</button>
+    </div>
     <input id="stockSearch" type="search" placeholder="Search name or product ID…" autocomplete="off">
     <div style="height:10px"></div>
     <div class="list" id="stockList"></div>
@@ -241,6 +257,13 @@ h3{font-size:14px;color:var(--muted);margin:18px 0 8px;text-transform:uppercase;
       <div><label for="itUnit">Unit</label><input id="itUnit" list="unitList" placeholder="pcs"></div>
       <div><label for="itMin">Minimum level</label><input id="itMin" type="number" min="0" step="1" inputmode="numeric"></div>
     </div>
+    <div id="itOpenWrap">
+      <div class="row">
+        <div><label for="itQty">Opening quantity</label><input id="itQty" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></div>
+        <div><label for="itExp">Expiry (optional)</label><input id="itExp" type="date"></div>
+      </div>
+      <div class="hint">Saved as an IN entry "Opening stock" dated today.</div>
+    </div>
     <datalist id="unitList"><option value="pcs"><option value="box"><option value="bottle"><option value="pack"><option value="roll"><option value="pair"></datalist>
     <label style="display:flex;gap:8px;align-items:center;color:var(--text);margin-top:14px">
       <input type="checkbox" id="itArchived" style="width:auto"> Archived (hidden from stock list)
@@ -328,6 +351,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 
 /* ---------------- Domain (pure) ---------------- */
 // Signed effect of a movement on stock.
+// Chronological order: by date, then by when the entry was made (plain string compare, not locale).
+const cmpStr = (x, y) => x < y ? -1 : x > y ? 1 : 0;
+const byTime = (a, b) => cmpStr(a.date, b.date) || cmpStr(a.createdAt || '', b.createdAt || '');
 const delta = m => m.type === 'IN' ? m.qty : m.type === 'OUT' ? -m.qty : m.qty; // ADJUST stored signed
 
 const Domain = {
@@ -357,7 +383,7 @@ const Domain = {
   // True if the running balance (in date order) never drops below zero.
   neverNegative(moves) {
     let run = 0;
-    for (const m of [...moves].sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || '').localeCompare(b.createdAt || ''))) {
+    for (const m of [...moves].sort((a, b) => byTime(a, b))) {
       run += delta(m); if (run < 0) return false;
     }
     return true;
@@ -461,17 +487,24 @@ const UI = {
       ? `<div class="banner"><button class="b" id="bnSync">Sync</button>${n} change(s) not backed up${last ? ' since ' + ago(last) : ''}.${Store.s.url ? '' : ' Set the Sheet URL in Settings.'}</div>` : '';
     const bn = $('bnSync'); if (bn) bn.onclick = () => Sync.push(false);
 
-    const items = Store.items().filter(i => !q || i.name.toLowerCase().includes(q) || (i.code || '').toLowerCase().includes(q));
-    if (!Store.items().length) {
-      $('stockList').innerHTML = `<div class="empty">No items yet.<br><br><button class="b primary" onclick="UI.go('items');UI.editItem()">Add your first item</button><br><br><span class="muted">Then record today's count as an IN with source "Opening stock".</span></div>`;
+    const hasItems = Store.items().length > 0;
+    $('stockFilter').style.display = $('stockSearch').style.display = hasItems ? '' : 'none';
+    if (!hasItems) {
+      $('dash').innerHTML = '';
+      $('stockList').innerHTML = `<div class="empty">No items yet.<br><br><button class="b primary" onclick="UI.go('items');UI.editItem()">Add your first item</button><br><br><span class="muted">Enter today's count as the opening quantity.</span></div>`;
       return;
     }
-    // Low first, then expiry warnings, then alphabetical
-    const rows = items.map(it => {
+    const all = Store.items().map(it => {
       const bal = Domain.balance(it.id, moves);
       const ex = Domain.expiryStatus(it.id, moves, Store.s.expiryDays);
-      return { it, bal, ex, low: it.minLevel > 0 && bal < it.minLevel };
-    }).sort((a, b) => (b.low - a.low) || ((b.ex.expired + b.ex.soon > 0) - (a.ex.expired + a.ex.soon > 0)) || a.it.name.localeCompare(b.it.name));
+      return { it, bal, ex, low: it.minLevel > 0 && bal < it.minLevel, expiring: ex.expired + ex.soon > 0 };
+    });
+    this.dashboard(all, moves);
+    const f = this.stockFilter;
+    document.querySelectorAll('#stockFilter button').forEach(b => b.className = b.dataset.f === f ? 'on plain' : '');
+    // Low first, then expiry warnings, then alphabetical
+    const rows = all.filter(r => (!q || r.it.name.toLowerCase().includes(q) || (r.it.code || '').toLowerCase().includes(q))
+      && (f === 'all' || (f === 'low' && r.low) || (f === 'exp' && r.expiring))).sort((a, b) => (b.low - a.low) || ((b.ex.expired + b.ex.soon > 0) - (a.ex.expired + a.ex.soon > 0)) || a.it.name.localeCompare(b.it.name));
 
     $('stockList').innerHTML = rows.map(({ it, bal, ex, low }) => {
       const tags = [];
@@ -481,8 +514,40 @@ const UI = {
       return `<div class="card item ${low ? 'low' : ''}" data-item="${esc(it.id)}">
         <div><div class="name">${esc(it.name)}</div>${it.code ? `<div class="muted">ID: ${esc(it.code)}</div>` : ''}${tags.length ? `<div class="tags">${tags.join('')}</div>` : ''}</div>
         <div class="bal">${bal} <small>${esc(it.unit || '')}</small></div></div>`;
-    }).join('') || '<div class="empty">No match.</div>';
+    }).join('') || `<div class="empty">${f === 'low' ? 'No low items. 👍' : f === 'exp' ? 'Nothing expiring soon. 👍' : 'No match.'}</div>`;
     $('stockList').querySelectorAll('[data-item]').forEach(el => el.onclick = () => { this.hItem = el.dataset.item; this.go('history'); });
+  },
+
+  stockFilter: 'all',
+  dashboard(all, moves) {
+    const t = today(), ym = t.slice(0, 7);
+    const sum = (list, type) => list.filter(m => m.type === type).reduce((s, m) => s + m.qty, 0);
+    const month = moves.filter(m => m.date.slice(0, 7) === ym), day = moves.filter(m => m.date === t);
+    const lowN = all.filter(r => r.low).length, expN = all.filter(r => r.expiring).length;
+    // Most recently added stock (newest IN by entry time)
+    const lastIn = moves.filter(m => m.type === 'IN').sort((a, b) => cmpStr(b.createdAt || '', a.createdAt || ''))[0];
+    const li = lastIn && Store.item(lastIn.itemId);
+    const f = this.stockFilter;
+    $('dash').innerHTML = `<div class="dash">
+      <button class="tile wide" id="tLast" ${lastIn ? '' : 'disabled'}>
+        <div class="k">Last added</div>
+        ${lastIn ? `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:2px">
+          <div style="font-weight:700;font-size:17px">${esc(li?.name || '?')}</div>
+          <div style="font-weight:800;font-size:20px;color:var(--in);white-space:nowrap">+${lastIn.qty} <small style="font-size:12px;color:var(--muted)">${esc(li?.unit || '')}</small></div></div>
+          <div class="s">${fmtDate(lastIn.date)}${lastIn.source ? ' · ' + esc(lastIn.source) : ''}${lastIn.expiry ? ' · exp ' + fmtDate(lastIn.expiry) : ''}</div>`
+        : '<div class="s" style="margin-top:4px">No stock added yet</div>'}
+      </button>
+      <div class="tile wide inout">
+        <div><div class="k">In · this month</div><div class="v" style="color:var(--in)">${sum(month, 'IN')}</div><div class="s">today ${sum(day, 'IN')}</div></div>
+        <div><div class="k">Out · this month</div><div class="v" style="color:var(--out)">${sum(month, 'OUT')}</div><div class="s">today ${sum(day, 'OUT')}</div></div>
+      </div>
+      <button class="tile ${lowN ? 'alert-low' : ''} ${f === 'low' ? 'on' : ''}" data-f="low">
+        <div class="k">Low stock</div><div class="v">${lowN}</div><div class="s">item${lowN === 1 ? '' : 's'} below minimum</div></button>
+      <button class="tile ${expN ? 'alert-exp' : ''} ${f === 'exp' ? 'on' : ''}" data-f="exp">
+        <div class="k">Expiring</div><div class="v">${expN}</div><div class="s">within ${Store.s.expiryDays} days or expired</div></button>
+    </div>`;
+    $('dash').querySelectorAll('[data-f]').forEach(b => b.onclick = () => { this.stockFilter = this.stockFilter === b.dataset.f ? 'all' : b.dataset.f; this.render(); });
+    const tl = $('tLast'); if (tl && lastIn) tl.onclick = () => { this.hItem = lastIn.itemId; this.go('history'); };
   },
 
   history() {
@@ -491,7 +556,7 @@ const UI = {
     sel.value = this.hItem;
     const from = $('hFrom').value, to = $('hTo').value;
     const list = Store.moves().filter(m => (!this.hItem || m.itemId === this.hItem) && (!from || m.date >= from) && (!to || m.date <= to))
-      .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || '').localeCompare(a.createdAt || ''));
+      .sort((a, b) => byTime(b, a));
     let head = '';
     if (this.hItem) {
       const it = Store.item(this.hItem);
@@ -604,8 +669,8 @@ const UI = {
     const signed = t === 'ADJUST' ? qty * this.mv.sign : qty;
     // No negative stock: check the running balance in date order, so a back-dated OUT can't go below zero.
     const others = Store.moves().filter(m => m.itemId === itemId && m.id !== this.mv.id);
-    const trial = [...others, { id: '_', itemId, type: t, qty: signed, date, createdAt: '~' }]
-      .sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || '').localeCompare(b.createdAt || ''));
+    const trial = [...others, { id: '_', itemId, type: t, qty: signed, date, createdAt: (this.mv.id && Store.data.moves.find(x => x.id === this.mv.id)?.createdAt) || new Date().toISOString() }]
+      .sort((a, b) => byTime(a, b));
     let run = 0;
     for (const m of trial) { run += delta(m); if (run < 0) {
       const bal = Domain.balance(itemId, others);
@@ -645,6 +710,8 @@ const UI = {
     $('itName').value = it.name; $('itCode').value = it.code || ''; $('itUnit').value = it.unit || ''; $('itMin').value = it.minLevel || 0;
     $('itArchived').checked = !!it.archived; $('itErr').textContent = '';
     $('itDelete').style.display = id ? '' : 'none';
+    $('itOpenWrap').style.display = id ? 'none' : '';
+    $('itQty').value = ''; $('itExp').value = '';
     $('itDlg').showModal(); $('itName').focus();
   },
   saveItem() {
@@ -655,13 +722,21 @@ const UI = {
     const code = $('itCode').value.trim();
     const dupCode = code && Store.items(true).find(i => (i.code || '').toLowerCase() === code.toLowerCase() && i.id !== this.itId);
     if (dupCode) { $('itErr').textContent = `Product ID already used by ${dupCode.name}.`; return; }
+    const openRaw = this.itId ? '' : $('itQty').value.trim();
+    if (openRaw && !/^\d+$/.test(openRaw)) { $('itErr').textContent = 'Opening quantity must be a whole number.'; return; }
+    const openQty = openRaw ? parseInt(openRaw, 10) : 0;
     const old = this.itId ? Store.item(this.itId) : {};
+    const newId = this.itId || uid();
     Store.upsert('items', Object.assign({}, old, {
-      id: this.itId || uid(), inventoryId: old.inventoryId || Store.inv(), name,
+      id: newId, inventoryId: old.inventoryId || Store.inv(), name,
       code, unit: $('itUnit').value.trim(), minLevel: Math.max(0, parseInt($('itMin').value, 10) || 0),
       archived: $('itArchived').checked, deleted: false
     }));
-    $('itDlg').close(); this.render(); Sync.push(true);
+    if (openQty > 0) Store.upsert('moves', { id: uid(), itemId: newId, type: 'IN', qty: openQty, date: today(),
+      source: 'Opening stock', expiry: $('itExp').value, note: '', deleted: false });
+    $('itDlg').close();
+    if (!this.itId) toast(openQty ? `Added ${name} with ${openQty} in stock` : `Added ${name}. Use + IN to record stock.`);
+    this.render(); Sync.push(true);
   },
   deleteItem() {
     const used = Store.moves().some(m => m.itemId === this.itId);
@@ -685,6 +760,7 @@ Store.load();
 document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => { if (b.dataset.tab !== 'history') UI.hItem = ''; UI.go(b.dataset.tab); });
 document.querySelectorAll('[data-new]').forEach(b => b.onclick = () => UI.newMove(b.dataset.new));
 $('stockSearch').oninput = () => UI.render();
+document.querySelectorAll('#stockFilter button').forEach(b => b.onclick = () => { UI.stockFilter = b.dataset.f; UI.render(); });
 $('hItem').onchange = e => { UI.hItem = e.target.value; UI.render(); };
 $('hFrom').onchange = $('hTo').onchange = () => UI.render();
 $('rMonth').onchange = () => UI.render();
